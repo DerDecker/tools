@@ -476,7 +476,8 @@ ul { margin: 20px 0 0; padding-left: 20px; color: var(--soft); }
   <li>Snapshot from Data explorer in Microsoft Purview. New numbers can take up to 7 days there, for files in SharePoint up to 14 days.</li>
   <li>According to Microsoft, files in SharePoint and OneDrive with an encrypting label do not show up in Data explorer. Their real number can be higher.</li>
   <li>Files in SharePoint and OneDrive are only counted if sensitivity labels are enabled for them in the tenant.</li>
-  <li>Data explorer does not list labels without items, this report shows them with 0. A 0 can also mean that Data explorer did not recognise the label. Labels that were deleted from the tenant are not listed.</li>
+  <li>Data explorer does not list labels without items, this report shows them with 0. A 0 can also mean that Data explorer did not recognise the label.</li>
+  <li>Entries that Data explorer shows with a GUID instead of a name are not in this report. They are deleted labels or, more likely, labels of other tenants, for example on files and e-mails you received.</li>
 </ul>
 <h2 id="acthead">Label activity</h2>
 <p id="actnote"></p>
