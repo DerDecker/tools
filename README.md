@@ -6,6 +6,7 @@ PowerShell scripts for Microsoft 365 and Microsoft Entra admins. They belong to 
 |---|---|---|---|---|
 | [Get-AdminActivity.ps1](Get-AdminActivity.ps1) | Counts per month what an admin has done, from the Microsoft Purview audit log | No | Exchange Online role "View-Only Audit Logs", included in Exchange Administrator | [Which roles does my admin user need?](https://tools.derdecker.at/roles/my-admin) |
 | [Get-EntraRoleAssignments.ps1](Get-EntraRoleAssignments.ps1) | Exports who has which Entra roles, active and eligible, directly or through a group. Can pseudonymize users and groups | No | Global Reader. An admin may have to consent to the permissions first | [Role assignments in your tenant](https://tools.derdecker.at/roles/assignments) |
+| [Get-LabelUsageReport.ps1](Get-LabelUsageReport.ps1) | Reports how many items carry each sensitivity label, what changed since an earlier month, and the label activity of the last 29 days | No | Purview role group Data Explorer List Viewer, and Security Reader | [Sensitivity label usage report](https://tools.derdecker.at/label-usage) |
 | [New-EntraRoleGroup.ps1](New-EntraRoleGroup.ps1) | Creates a role-assignable group and assigns the roles you selected in the role tree | **Yes.** Try it with `-WhatIf` first | Privileged Role Administrator, and Entra ID P1 (P2 for PIM) | [How to use with PIM](https://tools.derdecker.at/roles/pim) |
 
 ## How to run a script
