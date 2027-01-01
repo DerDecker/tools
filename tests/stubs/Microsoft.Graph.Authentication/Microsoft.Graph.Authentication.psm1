@@ -3,8 +3,9 @@ function Connect-MgGraph { param($Scopes, [switch]$NoWelcome, $ContextScope, $Te
 function Disconnect-MgGraph { }
 function Get-MgContext { @{ Account = 'test@contoso.com'; TenantId = 'test' } }
 function Invoke-MgGraphRequest {
-    param($Method, $Uri, $Headers, $Body, $ContentType)
+    param($Method, $Uri, $Headers, $Body, $ContentType, $OutputType)
     $path = $Uri -replace '^https://graph\.microsoft\.com/v1\.0/'
     $global:GraphCalls.Add("$Method $path")
-    & $global:FakeGraph $Method $path $Body
+    $answer = & $global:FakeGraph $Method $path $Body
+    if ($OutputType -eq 'Json') { ConvertTo-Json $answer -Depth 10 } else { $answer }
 }
