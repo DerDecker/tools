@@ -120,9 +120,10 @@ $connections = [System.Collections.Generic.List[string]]::new()
 $connectedAt = $null   # time of the last sign-in, to renew it in time
 $failedInRow = 0       # queries that failed one after the other
 $account = $UserPrincipalName
+$tenantId = ''         # ID of the tenant, known after the sign-in
 
 # ---------- Helper: sign in ----------
-# Signs in and remembers the new connection and the account
+# Signs in and remembers the new connection, the account and the tenant
 function Connect-Purview {
     $before = @(Get-ConnectionInformation | ForEach-Object { [string]$_.ConnectionId })
     $signIn = @{ WarningAction = 'SilentlyContinue' }
@@ -133,6 +134,7 @@ function Connect-Purview {
         if ([string]$item.ConnectionId -notin $before) {
             $connections.Add([string]$item.ConnectionId)
             if ($item.UserPrincipalName) { $script:account = [string]$item.UserPrincipalName }
+            if ($item.TenantID) { $script:tenantId = [string]$item.TenantID }
         }
     }
     $script:connectedAt = Get-Date
@@ -299,14 +301,25 @@ function Get-ActivitySummary($Events, $Labels, [datetime]$Start, [datetime]$End)
 }
 
 # ---------- Helper: numbers of an earlier month ----------
+# Whether the numbers of an earlier run are from the same tenant. The tenant ID decides. Files of older
+# versions of this script do not have it. For them, a label with the same ID must be in both runs. The default
+# labels of Microsoft (defa4170-...) have the same ID in many tenants, they only count with the same domain.
+function Test-SameTenant($Old, $Current) {
+    if ($Old.tenantId -and $Current.tenantId) { return $Old.tenantId -eq $Current.tenantId }
+    $ids = @($Current.rows | ForEach-Object { "$($_.id)" })
+    $shared = @($Old.rows | ForEach-Object { "$($_.id)" } | Where-Object { $_ -and $_ -in $ids })
+    if ($shared -notlike 'defa4170-*') { return $true }
+    return [bool]$shared -and $Old.tenant -eq $Current.tenant
+}
+
 # The newest numbers of the same tenant from an earlier month
-function Get-Previous([string]$Tenant) {
+function Get-Previous($Current) {
     $month = (Get-Date).ToString('yyyy-MM', [cultureinfo]::InvariantCulture)
     foreach ($file in Get-ChildItem -LiteralPath $folder -Filter 'label-usage_*.json' | Sort-Object Name -Descending) {
         if ($file.Name -notmatch '^label-usage_(\d{4}-\d\d)' -or $Matches[1] -ge $month) { continue }
         try { $old = [System.IO.File]::ReadAllText($file.FullName) | ConvertFrom-Json }
         catch { Write-Warning "$($file.Name) cannot be read and is not used for the comparison."; continue }
-        if ($old.tenant -eq $Tenant) { return $old }
+        if (Test-SameTenant $old $Current) { return $old }
     }
 }
 
@@ -394,15 +407,17 @@ foreach ($parent in $rows | Where-Object { $_.isParent -and $_.total }) {
 # Gaps are empty and not 0. With a gap, the file name and the report say that it is incomplete
 $incomplete = [bool]@($rows | Where-Object { $_.counts -contains $null })
 
-$tenant = "$account".Split('@')[-1]
 # The numbers of today. They go into the report and into the JSON file for the next comparison
 $snapshot = [ordered]@{
     created = (Get-Date).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
-    tenant = $tenant
+    tenant = "$account".Split('@')[-1]     # only for the title of the report, the ID identifies the tenant
+    tenantId = $tenantId
     workloads = @($workloads.Keys)
     rows = $rows
 }
-$previous = if (-not $LabelName) { Get-Previous $tenant }
+$previous = if (-not $LabelName) { Get-Previous $snapshot }
+# Windows PowerShell 5.1 would write a missing result as {} into the report, and the page could not show it
+if (-not $previous) { $previous = $null }
 $data = [ordered]@{ current = $snapshot; previous = $previous; activity = $activity; activityNote = $activityNote }
 # "<" must not be in the data, a label name could otherwise end the script block of the page
 $json = (ConvertTo-Json -InputObject $data -Depth 8 -Compress).Replace('<', '\u003c')
