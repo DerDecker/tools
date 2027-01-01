@@ -472,6 +472,7 @@ h2 { margin: 36px 0 0; font-size: 20px; }
 .wide thead th { position: sticky; top: 0; background: var(--card); font-weight: 600; }
 .zero { color: var(--soft); }
 .gap { color: var(--bad); }
+.problem { margin: 16px 0; padding: 14px 16px; background: var(--card); border: 2px solid var(--bad); border-radius: 8px; }
 ul { margin: 20px 0 0; padding-left: 20px; color: var(--soft); }
 @media print { .wide { max-height: none; } .tools { display: none; } body { padding: 0; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style>
@@ -479,6 +480,9 @@ ul { margin: 20px 0 0; padding-left: 20px; color: var(--soft); }
 <body>
 <main>
 <h1>Sensitivity label usage</h1>
+<noscript><p class="problem">This report needs JavaScript to show its numbers.</p></noscript>
+<div class="problem" id="problem" hidden><b>Something went wrong, this report is incomplete.</b>
+<p>Please <a href="https://tools.derdecker.at/feedback?tool=label-usage">report it</a> and mention your PowerShell version and this message: <code id="problemtext"></code></p></div>
 <p id="meta"></p>
 <div class="tiles" id="tiles"></div>
 <div class="tools">
@@ -503,6 +507,13 @@ ul { margin: 20px 0 0; padding-left: 20px; color: var(--soft); }
 <div class="scroll wide"><table><thead><tr><th>Time (UTC)</th><th>User</th><th>Location</th><th>File</th><th>From</th><th>To</th></tr></thead><tbody id="downbody"></tbody></table></div>
 </div>
 </main>
+<script>
+// Any error in the program below shows the box at the top, so the report never just stays empty
+addEventListener('error', e => {
+  document.getElementById('problem').hidden = false;
+  document.getElementById('problemtext').textContent = e.message;
+});
+</script>
 <script>
 const all = /*DATA*/null, data = all.current, previous = all.previous;
 // Small helpers: find an element, format a number, create an element. textContent keeps label names from being read as HTML

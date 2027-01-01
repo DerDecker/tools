@@ -1,14 +1,10 @@
 # Runs the scripts as they are, only the two Microsoft modules are replaced (folder stubs)
 BeforeAll {
-    $root = Split-Path $PSScriptRoot
-    $oldModulePath = $env:PSModulePath
-    $env:PSModulePath = (Join-Path $PSScriptRoot 'stubs') + [IO.Path]::PathSeparator + $env:PSModulePath
+    . (Join-Path $PSScriptRoot 'Helpers.ps1')
     # Text that Excel would run as a formula, and how it has to be in the file
     $formulas = '=1+1', '+1', '-1', '@SUM(1)', '  =1+1', "`t=1+1", "`r`n=1+1", " `t`n@SUM(1)"
     $harmless = 'Add user.', 'a=b', "O'Neil", 'R&D - Vienna', ' leading space'
-    function New-TestFolder { (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid()))).FullName }
 }
-AfterAll { $env:PSModulePath = $oldModulePath }
 
 Describe 'Protection against formulas in Excel' {
     It 'is the same function in both scripts' {
@@ -22,6 +18,7 @@ Describe 'Protection against formulas in Excel' {
 }
 
 Describe 'Get-AdminActivity.ps1' {
+    BeforeEach { Use-FakeModules }
     BeforeAll {
         function New-Record([string]$Operation, [hashtable]$Data = @{}) {
             [pscustomobject]@{
@@ -32,7 +29,8 @@ Describe 'Get-AdminActivity.ps1' {
         }
         function Invoke-Script {
             $folder = New-TestFolder
-            & (Join-Path $root 'Get-AdminActivity.ps1') -UserPrincipalName admin@contoso.com -Days 1 -OutputFolder $folder 6>$null
+            & (Join-Path $root 'Get-AdminActivity.ps1') -UserPrincipalName admin@contoso.com -Days 1 -OutputFolder $folder 3>$null 6>$null
+            if (-not (Get-ChildItem $folder)) { return 'no file' }
             Import-Csv -LiteralPath (Get-ChildItem $folder -Filter *.csv).FullName -UseCulture -Encoding UTF8
         }
     }
@@ -48,11 +46,23 @@ Describe 'Get-AdminActivity.ps1' {
         $rows | Sort-Object Operation | ForEach-Object { "$($_.Operation)|$($_.PolicyType)|$($_.Count)" } |
             Should -BeExactly 'Add policy.|ConditionalAccessPolicy|1', 'Add user.||2', 'Update policy.|ConditionalAccessPolicy|1'
     }
+    It 'writes a single record' {
+        $global:FakeAuditLog = New-Record 'Add user.'
+        Invoke-Script | ForEach-Object { "$($_.Operation)|$($_.Count)" } | Should -BeExactly 'Add user.|1'
+    }
+    It 'writes no file without records' {
+        $global:FakeAuditLog = @()
+        Invoke-Script | Should -Be 'no file'
+    }
+    It 'names the missing role' {
+        $global:FakeMissing = 'Search-UnifiedAuditLog'
+        { Invoke-Script } | Should -Throw '*View-Only Audit Logs*'
+    }
 }
 
 Describe 'Get-EntraRoleAssignments.ps1' {
     BeforeAll {
-        $global:GraphCalls = [System.Collections.Generic.List[string]]::new()
+        Use-FakeModules
         $names = $formulas + $harmless
         $global:FakeGraph = {
             param($Method, $Path)
@@ -83,6 +93,45 @@ Describe 'Get-EntraRoleAssignments.ps1' {
         foreach ($row in $rows) { $row.Principal | Should -Match '^User \d{3}$'; $row.PrincipalId | Should -BeExactly $row.Principal }
         Get-Content -LiteralPath $public.FullName -Raw | Should -Not -Match 'contoso|user\d|Neil'
     }
+    Context 'with few or no results' {
+        BeforeEach {
+            Use-FakeModules
+            $state = @{ Denied = ''; Error = 'Forbidden'; Assignments = @() }
+            $global:FakeGraph = {
+                param($Method, $Path)
+                if ($state.Denied -and $Path -like $state.Denied) { throw $state.Error }
+                if ($Path -like '*/roleDefinitions*') { return @{ value = @(@{ id = 'r1'; displayName = 'Global Reader'; isBuiltIn = $true }) } }
+                if ($Path -like '*/roleAssignments*') { return @{ value = @($state.Assignments) } }
+                if ($Path -like 'groups/g1/transitiveMembers*') { return @{ value = @(@{ '@odata.type' = '#microsoft.graph.user'; id = 'u1'; displayName = 'Anna' }) } }
+                @{ value = @() }
+            }.GetNewClosure()
+            $group = @{ id = 'a1'; principalId = 'g1'; roleDefinitionId = 'r1'; directoryScopeId = '/'; principal = @{ '@odata.type' = '#microsoft.graph.group'; displayName = 'Helpdesk' } }
+            function Invoke-Script([string]$Folder = (New-TestFolder)) {
+                & (Join-Path $root 'Get-EntraRoleAssignments.ps1') -Pseudonymize:$false -OutputFolder $Folder 3>$null 6>$null
+                Import-Csv -LiteralPath (Get-ChildItem $Folder -Filter *.csv).FullName -Encoding UTF8 | ForEach-Object { "$($_.Type)|$($_.State)|$($_.Principal)|$($_.Group)" }
+            }
+        }
+        It 'writes one group with one member' {
+            $state.Assignments = $group
+            Invoke-Script | Should -BeExactly 'RoleAssignment|Active|Helpdesk|', 'Membership|Active|Anna|Helpdesk'
+        }
+        It 'notes a missing P2 license' {
+            $state.Assignments = $group; $state.Denied = '*/roleEligibilityScheduleInstances*'; $state.Error = 'AadPremiumLicenseRequired'
+            Invoke-Script | Should -Contain 'Info|NoP2||'
+        }
+        It 'notes eligible assignments and groups that cannot be read' {
+            $state.Assignments = $group; $state.Denied = '*/transitiveMembers*'
+            Invoke-Script | Should -Contain 'Info|GroupsMissing||'
+            $state.Denied = '*/roleEligibilityScheduleInstances*'
+            Invoke-Script | Should -Contain 'Info|EligibleMissing||'
+        }
+        It 'writes no file without the permission for the assignments' {
+            $state.Denied = '*/roleAssignments*'
+            $folder = New-TestFolder
+            { Invoke-Script $folder } | Should -Throw '*Forbidden*'
+            Get-ChildItem $folder | Should -BeNullOrEmpty
+        }
+    }
 }
 
 Describe 'New-EntraRoleGroup.ps1' {
@@ -103,7 +152,7 @@ Describe 'New-EntraRoleGroup.ps1' {
         }
         $script = Join-Path $root 'New-EntraRoleGroup.ps1'
     }
-    BeforeEach { $global:GraphCalls = [System.Collections.Generic.List[string]]::new() }
+    BeforeEach { Use-FakeModules }
     It 'stops at an invalid role ID before it signs in' {
         { & $script -CsvPath (New-RoleFile $good, 'not-a-guid') -Confirm:$false 6>$null } | Should -Throw "Invalid RoleDefinitionId 'not-a-guid'*"
         $global:GraphCalls.Count | Should -Be 0
