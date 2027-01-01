@@ -327,6 +327,10 @@ if ($missing) {
     Write-Warning "The counts are too low, these periods are missing or incomplete: $($missing -join '; ')"
 }
 $path = Join-Path $folder "$name.csv"
+# Excel would run text that starts with = + - or @ as a formula, also after spaces, tabs or line breaks.
+# A ' in front makes it plain text. The page removes it again. The function is the same in every script that writes a CSV file
+function Protect-FormulaCell($Value) { if ("$Value" -match '^\s*[=+\-@]') { "'$Value" } else { $Value } }
+foreach ($row in $rows) { foreach ($column in 'Workload', 'RecordType', 'Operation', 'PolicyType') { $row.$column = Protect-FormulaCell $row.$column } }
 # The separator follows the regional settings, so that Excel opens the file in columns
 $rows | Sort-Object Month, Workload, @{ Expression = 'Count'; Descending = $true }, Operation, PolicyType |
     Export-Csv -LiteralPath $path -NoTypeInformation -UseCulture -Encoding UTF8

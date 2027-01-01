@@ -276,12 +276,14 @@ try {
 # The names of the groups are only complete now, so they are added at the end
 foreach ($row in $rows) { if ($row.GroupId) { $row.Group = $groupNames[$row.GroupId] } }
 
+# Excel would run text that starts with = + - or @ as a formula, also after spaces, tabs or line breaks.
+# A ' in front makes it plain text. The page removes it again. The function is the same in every script that writes a CSV file
+function Protect-FormulaCell($Value) { if ("$Value" -match '^\s*[=+\-@]') { "'$Value" } else { $Value } }
 # Writes the lines to a CSV file
 function Export-Report($Rows, [string]$Path) {
     $safe = foreach ($row in $Rows) {
         $copy = [ordered]@{}
-        # A name that starts like a formula would be executed by Excel
-        foreach ($p in $row.PSObject.Properties) { $copy[$p.Name] = if ("$($p.Value)" -match '^[=+\-@]') { "'$($p.Value)" } else { $p.Value } }
+        foreach ($p in $row.PSObject.Properties) { $copy[$p.Name] = Protect-FormulaCell $p.Value }
         [pscustomobject]$copy
     }
     [System.IO.File]::WriteAllLines($Path, [string[]]@($safe | ConvertTo-Csv -NoTypeInformation), [System.Text.UTF8Encoding]::new($true))
