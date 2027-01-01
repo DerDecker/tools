@@ -5,7 +5,8 @@
     Exports the Conditional Access policies to a JSON file, for the Excel documentation on https://tools.derdecker.at/conditional-access.
 .DESCRIPTION
     Reads all Conditional Access policies and the names of the groups, users, roles, apps, named locations,
-    authentication contexts and terms of use in them.
+    authentication contexts and terms of use in them. Also reads the countries and IP ranges of the named locations,
+    and how many members the groups have, but not who they are.
     Only reads, changes nothing in the tenant and uses Microsoft Graph v1.0 only. The file is only written
     to your computer. Open it on the page to get the Excel file, the page reads it in your browser only.
     Global Reader is enough to read, but an admin may have to consent to the permissions first.
@@ -24,7 +25,7 @@
       1. Load the module Microsoft.Graph.Authentication, after a question install it.
       2. Sign in to Microsoft Graph with read permissions.
       3. Read the Conditional Access policies.
-      4. Read the names, because the policies only contain IDs.
+      4. Read the names, because the policies only contain IDs, the named locations and the number of group members.
       5. Sign out and write the JSON file.
 .LINK
     https://tools.derdecker.at/conditional-access
@@ -85,10 +86,10 @@ Import-NeededModule Microsoft.Graph.Authentication 2.4.0 # first version with -N
 
 # ---------- Helpers: read from Microsoft Graph ----------
 # One request, the answer is the JSON text. The method is always GET, so the script cannot change anything
-function Invoke-Graph([string]$Uri) {
+function Invoke-Graph([string]$Uri, [hashtable]$MoreHeaders = @{}) {
     # Without a language, Graph returns the role names in the language of the tenant or the computer.
     # Without Prefer, it hides newer grant controls such as riskRemediation
-    Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/$Uri" -OutputType Json -Headers @{ 'Accept-Language' = 'en-US'; Prefer = 'include-unknown-enum-members' }
+    Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/$Uri" -OutputType Json -Headers (@{ 'Accept-Language' = 'en-US'; Prefer = 'include-unknown-enum-members' } + $MoreHeaders)
 }
 # Reads a whole list as JSON texts. Graph returns long lists in pages, each page has the link to the next one
 function Get-GraphPage([string]$Uri) {
@@ -150,6 +151,20 @@ try {
     }
     $groups = @(Get-PolicyValue { $_.conditions.users.includeGroups; $_.conditions.users.excludeGroups } -GuidOnly)
     Add-Name 'groups' $groups { Get-GraphObject 'groups' 'id' $groups }
+    # Only the number of members, including those in nested groups. A group without a name was deleted
+    $members = @{}
+    try {
+        foreach ($group in $groups | Where-Object { $names.ContainsKey($_) }) {
+            Write-Progress -Activity 'Counting the members of the groups' -Status $names[$group]
+            $answer = Invoke-Graph "groups/$group/transitiveMembers?`$select=id&`$top=1&`$count=true" @{ ConsistencyLevel = 'eventual' } | ConvertFrom-Json
+            if ($null -ne $answer.'@odata.count') { $members[$group] = $answer.'@odata.count' }
+        }
+    } catch {
+        $text = "The number of members could not be read for all groups. Microsoft Graph says: $($_.Exception.Message)"
+        $notes.Add($text)
+        Write-Warning $text
+    }
+    Write-Progress -Activity 'Counting the members of the groups' -Completed
 
     $users = @(Get-PolicyValue { $_.conditions.users.includeUsers; $_.conditions.users.excludeUsers } -GuidOnly)
     Add-Name 'users' $users { Get-GraphObject 'users' 'id' $users }
@@ -166,6 +181,12 @@ try {
 
     $locations = @(Get-PolicyValue { $_.conditions.locations.includeLocations; $_.conditions.locations.excludeLocations } -GuidOnly)
     Add-Name 'named locations' $locations { Get-GraphList 'identity/conditionalAccess/namedLocations' }
+    # All named locations with their countries and IP ranges, like the policies unchanged
+    $locationPages = try { @(Get-GraphPage 'identity/conditionalAccess/namedLocations') } catch {
+        $text = "The countries and IP ranges of the named locations could not be read. Microsoft Graph says: $($_.Exception.Message)"
+        $notes.Add($text)
+        Write-Warning $text
+    }
 
     $contexts = @(Get-PolicyValue { $_.conditions.applications.includeAuthenticationContextClassReferences })
     Add-Name 'authentication contexts' $contexts {
@@ -184,10 +205,12 @@ try {
 $info = [ordered]@{
     format = 'conditional-access-export'; version = 1; created = (Get-Date).ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
     tenant = [ordered]@{ id = $context.TenantId; name = $tenantName }
-    notes = $notes.ToArray(); names = $names
+    notes = $notes.ToArray(); names = $names; members = $members
 } | ConvertTo-Json -Depth 4
 # Put the unchanged answers of Graph at the end of the object
-$json = $info.TrimEnd().TrimEnd('}').TrimEnd() + ",`r`n  `"pages`": [`r`n" + ($pages -join ",`r`n") + "`r`n  ]`r`n}"
+$json = $info.TrimEnd().TrimEnd('}').TrimEnd()
+if ($locationPages) { $json += ",`r`n  `"locationPages`": [`r`n" + ($locationPages -join ",`r`n") + "`r`n  ]" }
+$json += ",`r`n  `"pages`": [`r`n" + ($pages -join ",`r`n") + "`r`n  ]`r`n}"
 $file = Join-Path $folder "ConditionalAccessPolicies-$(Get-Date -Format 'yyyyMMdd-HHmmss').json"
 [System.IO.File]::WriteAllText($file, $json, [System.Text.UTF8Encoding]::new($false))
 Write-Host "Written: $file"

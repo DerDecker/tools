@@ -19,6 +19,8 @@ Describe 'Get-ConditionalAccessPolicies.ps1' {
             param($Method, $Path)
             if ($state.Denied -and $Path -like $state.Denied) { throw 'Forbidden' }
             if ($Path -like '*/policies') { return @{ value = @($state.Policies) } }
+            if ($Path -like 'groups/*/transitiveMembers*') { return @{ '@odata.count' = 3; value = @(@{ id = 'u1' }) } }
+            if ($Path -like '*/namedLocations') { return @{ value = @(@{ '@odata.type' = '#microsoft.graph.countryNamedLocation'; id = 'l1'; displayName = 'DACH'; countriesAndRegions = @('AT', 'DE') }) } }
             if ($Path -like 'groups*') { return @{ value = @(@{ id = $group; displayName = 'Break glass' }) } }
             if ($Path -like 'organization*') { return @{ value = @(@{ id = 't'; displayName = 'Contoso' }) } }
             @{ value = @() }
@@ -31,6 +33,22 @@ Describe 'Get-ConditionalAccessPolicies.ps1' {
         @($file.pages).Count | Should -Be 1
         @($file.pages[0].value).displayName | Should -BeExactly 'Require MFA } "for" all'
         @($file.notes).Count | Should -Be 0
+    }
+    It 'writes the number of group members and the named locations, also those without a policy' {
+        $file = Invoke-Script
+        $file.members.$group | Should -Be 3
+        @($file.locationPages[0].value)[0].countriesAndRegions | Should -Be 'AT', 'DE'
+    }
+    It 'goes on without the number of members or the locations' {
+        $state.Denied = 'groups/*'
+        $file = Invoke-Script
+        $file.names.$group | Should -Be 'Break glass'
+        $file.members.$group | Should -BeNullOrEmpty
+        $file.notes | Should -BeLike 'The number of members*Forbidden*'
+        $state.Denied = '*/namedLocations'
+        $file = Invoke-Script
+        $file.PSObject.Properties.Name | Should -Not -Contain 'locationPages'
+        $file.notes | Should -BeLike 'The countries and IP ranges*Forbidden*'
     }
     It 'writes a valid file if there are no policies' {
         $state.Policies = @()
