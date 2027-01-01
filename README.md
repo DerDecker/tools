@@ -20,6 +20,8 @@ The scripts run in Windows PowerShell 5.1 and PowerShell 7. If a module is missi
 
 The scripts only talk to Microsoft and, if you agree to install a module, to the PowerShell Gallery. Results are only written to your computer. Please check a file for names and tenant data before you share it.
 
+Every change is checked with PSScriptAnalyzer and a few [tests](tests/Scripts.Tests.ps1), in Windows PowerShell 5.1 and PowerShell 7.
+
 ## License
 
 [MIT](LICENSE). Use at your own risk. This is a private project and not affiliated with Microsoft.
