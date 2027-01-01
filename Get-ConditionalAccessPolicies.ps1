@@ -151,10 +151,10 @@ try {
     }
     $groups = @(Get-PolicyValue { $_.conditions.users.includeGroups; $_.conditions.users.excludeGroups } -GuidOnly)
     Add-Name 'groups' $groups { Get-GraphObject 'groups' 'id' $groups }
-    # Only the number of members, including those in nested groups. A group without a name was deleted
+    # Only the number of members, including those in nested groups. A group without a name was deleted, one with its ID as the name could not be read
     $members = @{}
     try {
-        foreach ($group in $groups | Where-Object { $names.ContainsKey($_) }) {
+        foreach ($group in $groups | Where-Object { $names.ContainsKey($_) -and $names[$_] -ne $_ }) {
             Write-Progress -Activity 'Counting the members of the groups' -Status $names[$group]
             $answer = Invoke-Graph "groups/$group/transitiveMembers?`$select=id&`$top=1&`$count=true" @{ ConsistencyLevel = 'eventual' } | ConvertFrom-Json
             if ($null -ne $answer.'@odata.count') { $members[$group] = $answer.'@odata.count' }
