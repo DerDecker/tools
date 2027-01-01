@@ -15,11 +15,14 @@ function Get-RenderedPage([string]$Path) {
     $browser = @($env:BROWSER_PATH, "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", '/opt/pw-browsers/chromium') |
         Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if (-not $browser) { throw 'No browser found. Set BROWSER_PATH to Chrome or Edge.' }
-    $out = Join-Path $TestDrive 'page.txt'
-    $options = '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', "--user-data-dir=`"$(New-TestFolder)`"", '--dump-dom', "`"file:///$($Path.TrimStart('/').Replace('\', '/').Replace(' ', '%20'))`""
-    $process = Start-Process $browser $options -RedirectStandardOutput $out -RedirectStandardError (Join-Path $TestDrive 'browser.txt') -PassThru
+    $folder = New-TestFolder
+    $out = Join-Path $folder 'page.txt'
+    $options = '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', "--user-data-dir=`"$folder`"", '--dump-dom', "`"file:///$($Path.TrimStart('/').Replace('\', '/').Replace(' ', '%20'))`""
+    $process = Start-Process $browser $options -RedirectStandardOutput $out -RedirectStandardError (Join-Path $folder 'browser.txt') -PassThru
     if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'The browser did not answer within a minute.' }
-    $page = [System.IO.File]::ReadAllText($out)
+    # On Windows, other processes of the browser can keep the file open for a moment, so it is opened for shared reading
+    $reader = [System.IO.StreamReader]::new([System.IO.FileStream]::new($out, 'Open', 'Read', 'ReadWrite, Delete'))
+    try { $page = $reader.ReadToEnd() } finally { $reader.Dispose() }
     if (-not $page.Contains('<title>Sensitivity label usage</title>')) { throw 'The browser did not open the report.' }
     $page
 }
